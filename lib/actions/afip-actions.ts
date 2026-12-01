@@ -181,6 +181,9 @@ export async function generateFiscalInvoice(invoiceId: string) {
             data: {
                 cae: res.CAE,
                 cae_due_date: parseAfipDate(res.CAE_FchVto),
+                // La fecha legal es la que quedó en ARCA (CbteFch, día argentino),
+                // no la del borrador (que se guarda en UTC).
+                issue_date: parseAfipDate(formattedDate),
                 cbte_nro: cbteNro,
                 punto_venta: puntoVenta,
                 cbte_tipo: cbteTipo,
@@ -363,7 +366,7 @@ export async function generateCreditNote(originalInvoiceId: string) {
                 tax_amount: originalInvoice.tax_amount,
                 total_amount: originalInvoice.total_amount, // Mismo monto
                 currency: originalInvoice.currency,
-                issue_date: today,
+                issue_date: parseAfipDate(formattedDate),
                 notes: `Nota de Crédito que anula la factura ${originalInvoice.invoice_number}`,
                 cae: res.CAE,
                 cae_due_date: parseAfipDate(res.CAE_FchVto),
@@ -409,11 +412,13 @@ export async function generateCreditNote(originalInvoiceId: string) {
 }
 
 /**
- * Parser de fecha AFIP (YYYYMMDD -> Date)
+ * Parser de fecha AFIP (YYYYMMDD -> Date) a mediodía UTC: así el día es el
+ * mismo en una columna DATE y al mostrarlo en hora argentina (medianoche UTC
+ * se veía como el día anterior).
  */
 function parseAfipDate(dateStr: string): Date {
     const year = parseInt(dateStr.substring(0, 4));
     const month = parseInt(dateStr.substring(4, 6)) - 1;
     const day = parseInt(dateStr.substring(6, 8));
-    return new Date(year, month, day);
+    return new Date(Date.UTC(year, month, day, 12));
 }
