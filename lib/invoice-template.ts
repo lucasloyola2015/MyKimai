@@ -2,6 +2,7 @@ import { format } from "date-fns";
 import { getAfipQrUrlFromInvoice } from "@/lib/afip-qr";
 import { PUNTO_VENTA_DEFAULT } from "@/lib/fiscal-config";
 import { arFormat } from "@/lib/timezone";
+import { toDisplayDate, type ServicePeriod } from "@/lib/invoice-period";
 
 /**
  * Rellena la plantilla HTML de factura con los datos proporcionados.
@@ -380,10 +381,16 @@ export function invoiceToTemplateData(
     : String(invoice.cbte_nro ?? 0).padStart(8, "0");
   const fechaEmision = format(new Date(invoice.issue_date), "dd/MM/yyyy");
   const invAny = invoice as any;
-  const periodoDesde = invAny._periodStart
+  // §período — si viene el período del servicio (horas + abonos), manda ese.
+  const servicio: ServicePeriod | null = invAny._period ?? null;
+  const periodoDesde = servicio
+    ? toDisplayDate(servicio.from)
+    : invAny._periodStart
     ? format(new Date(invAny._periodStart), "dd/MM/yyyy")
     : format(new Date(invoice.issue_date), "dd/MM/yyyy");
-  const periodoHasta = invAny._periodEnd
+  const periodoHasta = servicio
+    ? toDisplayDate(servicio.to)
+    : invAny._periodEnd
     ? format(new Date(invAny._periodEnd), "dd/MM/yyyy")
     : invoice.due_date
       ? format(new Date(invoice.due_date), "dd/MM/yyyy")
@@ -493,6 +500,8 @@ export interface InvoicePreviewDataForTemplate {
   issueDate: Date;
   dueDate?: Date;
   billingType?: "LEGAL" | "INTERNAL";
+  /** Período del servicio (horas + abonos seleccionados). */
+  period?: ServicePeriod | null;
 }
 
 /**
@@ -509,8 +518,12 @@ export function previewDataToTemplateData(preview: InvoicePreviewDataForTemplate
   const ptoVta = String(PUNTO_VENTA_DEFAULT).padStart(5, "0");
   const compNro = "00000000";
   const fechaEmision = format(new Date(preview.issueDate), "dd/MM/yyyy");
-  const periodoDesde = format(new Date(preview.issueDate), "dd/MM/yyyy");
-  const periodoHasta = preview.dueDate
+  const periodoDesde = preview.period
+    ? toDisplayDate(preview.period.from)
+    : format(new Date(preview.issueDate), "dd/MM/yyyy");
+  const periodoHasta = preview.period
+    ? toDisplayDate(preview.period.to)
+    : preview.dueDate
     ? format(new Date(preview.dueDate), "dd/MM/yyyy")
     : "—";
   const fechaVtoPago = preview.dueDate

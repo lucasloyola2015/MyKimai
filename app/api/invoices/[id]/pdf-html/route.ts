@@ -5,6 +5,7 @@ import { getInvoiceWithItems } from "@/lib/actions/invoices";
 import { getUserFiscalSettings } from "@/lib/actions/user-settings";
 import { fillInvoiceTemplate, invoiceToTemplateData } from "@/lib/invoice-template";
 import { prisma } from "@/lib/prisma/client";
+import { servicePeriod } from "@/lib/invoice-period";
 
 /**
  * GET /api/invoices/[id]/pdf-html
@@ -52,10 +53,20 @@ export async function GET(
           }, linkedEntries[0].end_time ?? linkedEntries[0].start_time)
         : null;
 
+    // §período — los abonos de precio fijo facturados cubren su mes completo.
+    const fixedFees = await prisma.project_expenses.findMany({
+      where: { invoice_id: id, projects: { billing_type: "fixed" } },
+      select: { expense_date: true },
+    });
+    const period = servicePeriod({
+      entries: linkedEntries,
+      fixedFeeDates: fixedFees.map((f) => f.expense_date),
+    });
+
     const templatePath = path.join(process.cwd(), "public", "templates", "invoice.html");
     const templateHtml = fs.readFileSync(templatePath, "utf8");
     const data = invoiceToTemplateData(
-      { ...(invoice as any), _periodStart: periodStart, _periodEnd: periodEnd },
+      { ...(invoice as any), _periodStart: periodStart, _periodEnd: periodEnd, _period: period },
       issuer
     );
     const html = fillInvoiceTemplate(templateHtml, data, linkedEntries as any);

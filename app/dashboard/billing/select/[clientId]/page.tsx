@@ -39,6 +39,7 @@ import {
 import { ShieldAlert, ShieldCheck } from "lucide-react";
 import { generateFiscalInvoice } from "@/lib/actions/afip-actions";
 import { fillInvoiceTemplate, previewDataToTemplateData } from "@/lib/invoice-template";
+import { servicePeriod } from "@/lib/invoice-period";
 import nextDynamic from "next/dynamic";
 import { PDFReport } from "@/components/reports/PDFReport";
 import { arDayKey } from "@/lib/timezone";
@@ -462,7 +463,15 @@ export default function PartialBillingPage() {
                 legal_address: client.legal_address,
                 email: client.email,
                 address: client.address,
+                tax_condition: (client as { tax_condition?: string | null }).tax_condition ?? null,
             },
+            // §período — horas seleccionadas + abonos de precio fijo (mes completo).
+            period: servicePeriod({
+                entries: selectedEntries as any,
+                fixedFeeDates: expenses
+                    .filter((e) => selectedExpenseIds.includes(e.id) && e.project_billing_type === "fixed")
+                    .map((e) => e.expense_date),
+            }),
             items,
             summary: {
                 subtotal: summary.total,
@@ -478,7 +487,7 @@ export default function PartialBillingPage() {
             exchangeInfo: billingCurrency === "ARS" ? exchangeInfo : undefined,
             exchangeStrategy,
         };
-    }, [client, selectedEntries, expenseLines, summary, billingType, cbteTipo, billingCurrency, exchangeStrategy, exchangeInfo, currentRate, dueDate, issuerData, discountReason]);
+    }, [client, selectedEntries, expenseLines, expenses, selectedExpenseIds, summary, billingType, cbteTipo, billingCurrency, exchangeStrategy, exchangeInfo, currentRate, dueDate, issuerData, discountReason]);
 
     // Rellenar plantilla HTML para el preview cuando se abre el diálogo
     useEffect(() => {

@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { getUserFiscalSettings } from "@/lib/actions/user-settings";
 import { getOwnerContext, canManageWorkspace } from "@/lib/auth/owner-context";
 import { condicionIvaReceptorId } from "@/lib/afip-receptor";
+import { servicePeriod, toAfipDate } from "@/lib/invoice-period";
 
 /** Fecha de hoy en Argentina como YYYYMMDD (no en UTC). */
 function afipToday(): string {
@@ -115,6 +116,25 @@ export async function generateFiscalInvoice(invoiceId: string) {
         const dueDate = afipDate(invoice.due_date);
         const fchVtoPago = dueDate && dueDate > formattedDate ? dueDate : formattedDate;
 
+        // Período del servicio: horas facturadas + abonos de precio fijo (mes
+        // completo). Sin ninguno de los dos, el día de emisión.
+        const [linkedEntries, fixedFees] = await Promise.all([
+            prisma.time_entries.findMany({
+                where: { invoice_id: invoiceId },
+                select: { start_time: true, end_time: true },
+            }),
+            prisma.project_expenses.findMany({
+                where: { invoice_id: invoiceId, projects: { billing_type: "fixed" } },
+                select: { expense_date: true },
+            }),
+        ]);
+        const period = servicePeriod({
+            entries: linkedEntries,
+            fixedFeeDates: fixedFees.map((f) => f.expense_date),
+        });
+        const fchServDesde = period ? toAfipDate(period.from) : formattedDate;
+        const fchServHasta = period ? toAfipDate(period.to) : formattedDate;
+
         // Preparar el Payload para AFIP (ARCA)
         const data = {
             CantReg: 1,
@@ -135,8 +155,8 @@ export async function generateFiscalInvoice(invoiceId: string) {
             ImpTrib: 0,
             MonId: "PES",
             MonCotiz: 1,
-            FchServDesde: formattedDate,
-            FchServHasta: formattedDate,
+            FchServDesde: fchServDesde,
+            FchServHasta: fchServHasta,
             FchVtoPago: fchVtoPago,
         };
 
