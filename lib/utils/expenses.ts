@@ -29,12 +29,21 @@ export function formatExpenseDate(date: Date | string): string {
     return `${d}/${m}/${y}`;
 }
 
-/** Texto de la línea de la factura: proyecto, qué se compró y cuándo. */
+/**
+ * Texto de la línea de la factura: proyecto, qué se compró y cuándo.
+ * En un proyecto de precio fijo (abono) el cargo es el servicio mismo: va sin
+ * "Gasto" ni fecha de compra, p. ej. "Asesoría Mensual: Servicios Octubre 2026".
+ */
 export function buildExpenseDescription(expense: {
     description: string;
     expense_date: Date | string;
     projectName?: string | null;
+    isFixedFee?: boolean;
 }): string {
+    if (expense.isFixedFee) {
+        const prefix = expense.projectName ? `${expense.projectName}: ` : "";
+        return `${prefix}${expense.description.trim()}`;
+    }
     const project = expense.projectName ? ` — ${expense.projectName}` : "";
     return `Gasto${project}: ${expense.description.trim()} (${formatExpenseDate(expense.expense_date)})`;
 }

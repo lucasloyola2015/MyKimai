@@ -336,7 +336,7 @@ export async function createInvoiceFromTimeEntries(data: {
                     clients: { user_id: ctx.ownerId },
                 },
             },
-            include: { projects: { select: { name: true } } },
+            include: { projects: { select: { name: true, billing_type: true } } },
             orderBy: [{ expense_date: "asc" }, { created_at: "asc" }],
         })
         : [];
@@ -451,14 +451,16 @@ export async function createInvoiceFromTimeEntries(data: {
     if (expenses.some((e) => e.currency !== billingCurrency) && !currentExchangeRate) {
         currentExchangeRate = await getUsdExchangeRate();
     }
-    let expenseLines: { id: string; description: string; amount: number }[];
+    let expenseLines: { id: string; description: string; amount: number; isFixedFee: boolean }[];
     try {
         expenseLines = expenses.map((e) => ({
             id: e.id,
+            isFixedFee: e.projects.billing_type === "fixed",
             description: buildExpenseDescription({
                 description: e.description,
                 expense_date: e.expense_date,
                 projectName: e.projects.name,
+                isFixedFee: e.projects.billing_type === "fixed",
             }),
             amount: convertExpenseAmount(Number(e.amount), e.currency, billingCurrency, currentExchangeRate),
         }));
@@ -632,7 +634,8 @@ export async function createInvoiceFromTimeEntries(data: {
                             quantity: 1,
                             rate: line.amount,
                             amount: line.amount,
-                            type: "expense",
+                            // Abono de precio fijo: es servicio, no gasto refacturado.
+                            type: line.isFixedFee ? "fixed" : "expense",
                         },
                     });
                 }

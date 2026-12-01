@@ -42,6 +42,17 @@ describe("buildExpenseDescription", () => {
             })
         ).toBe("Gasto — Medidor de Potencia: Conversor serial (HF2211A) (24/10/2026)");
     });
+
+    it("en un abono de precio fijo va sin 'Gasto' ni fecha", () => {
+        expect(
+            buildExpenseDescription({
+                description: " Servicios Octubre 2026 ",
+                expense_date: "2026-10-31T00:00:00.000Z",
+                projectName: "Asesoría Mensual",
+                isFixedFee: true,
+            })
+        ).toBe("Asesoría Mensual: Servicios Octubre 2026");
+    });
 });
 
 describe("safeStorageFileName", () => {

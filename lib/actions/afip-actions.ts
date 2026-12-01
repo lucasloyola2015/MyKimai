@@ -6,6 +6,20 @@ import { prisma } from "@/lib/prisma/client";
 import { revalidatePath } from "next/cache";
 import { getUserFiscalSettings } from "@/lib/actions/user-settings";
 import { getOwnerContext, canManageWorkspace } from "@/lib/auth/owner-context";
+import { condicionIvaReceptorId } from "@/lib/afip-receptor";
+
+/** Fecha de hoy en Argentina como YYYYMMDD (no en UTC). */
+function afipToday(): string {
+    return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Argentina/Buenos_Aires",
+        year: "numeric", month: "2-digit", day: "2-digit",
+    }).format(new Date()).replace(/-/g, "");
+}
+
+/** Date (columna @db.Date, en UTC) → YYYYMMDD. */
+function afipDate(d: Date | null | undefined): string | null {
+    return d ? d.toISOString().split("T")[0].replace(/-/g, "") : null;
+}
 
 // Función auxiliar para generar número de nota de crédito
 async function generateCreditNoteNumber(ownerId?: string, tx?: any): Promise<string> {
@@ -96,8 +110,10 @@ export async function generateFiscalInvoice(invoiceId: string) {
         const lastVoucher = await afip.ElectronicBilling.getLastVoucher(puntoVenta, cbteTipo);
         const cbteNro = lastVoucher + 1;
 
-        const today = new Date();
-        const formattedDate = today.toISOString().split('T')[0].replace(/-/g, '');
+        const formattedDate = afipToday();
+        // El vencimiento de pago no puede ser anterior a la fecha del comprobante.
+        const dueDate = afipDate(invoice.due_date);
+        const fchVtoPago = dueDate && dueDate > formattedDate ? dueDate : formattedDate;
 
         // Preparar el Payload para AFIP (ARCA)
         const data = {
@@ -107,6 +123,7 @@ export async function generateFiscalInvoice(invoiceId: string) {
             Concepto: 2, // 2 = Servicios
             DocTipo: 80, // 80 = CUIT
             DocNro: invoice.clients.tax_id.replace(/\D/g, ""),
+            CondicionIVAReceptorId: condicionIvaReceptorId(invoice.clients.tax_condition),
             CbteDesde: cbteNro,
             CbteHasta: cbteNro,
             CbteFch: formattedDate,
@@ -120,7 +137,7 @@ export async function generateFiscalInvoice(invoiceId: string) {
             MonCotiz: 1,
             FchServDesde: formattedDate,
             FchServHasta: formattedDate,
-            FchVtoPago: formattedDate,
+            FchVtoPago: fchVtoPago,
         };
 
         console.log("[AFIP] ========== Solicitud CAE (Factura) ==========");
@@ -266,14 +283,15 @@ export async function generateCreditNote(originalInvoiceId: string) {
 
         const { PUNTO_VENTA_DEFAULT } = await import("@/lib/fiscal-config");
         const puntoVenta = originalInvoice.punto_venta ?? PUNTO_VENTA_DEFAULT;
-        const cbteTipo = 3; // 3 = Nota de Crédito C
+        // 13 = Nota de Crédito C (anula una Factura C, tipo 11). El 3 es la NC A.
+        const cbteTipo = 13;
 
         // Obtener último número de Nota de Crédito
         const lastVoucher = await afip.ElectronicBilling.getLastVoucher(puntoVenta, cbteTipo);
         const cbteNro = lastVoucher + 1;
 
         const today = new Date();
-        const formattedDate = today.toISOString().split('T')[0].replace(/-/g, '');
+        const formattedDate = afipToday();
 
         // Preparar el Payload para Nota de Crédito
         const data = {
@@ -283,6 +301,7 @@ export async function generateCreditNote(originalInvoiceId: string) {
             'Concepto': 2, // 2 = Servicios
             'DocTipo': 80, // 80 = CUIT
             'DocNro': originalInvoice.clients.tax_id.replace(/\D/g, ''),
+            'CondicionIVAReceptorId': condicionIvaReceptorId(originalInvoice.clients.tax_condition),
             'CbteDesde': cbteNro,
             'CbteHasta': cbteNro,
             'CbteFch': formattedDate,

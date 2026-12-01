@@ -143,6 +143,7 @@ export default function PartialBillingPage() {
                     description: e.description,
                     expense_date: e.expense_date,
                     projectName: e.project_name,
+                    isFixedFee: e.project_billing_type === "fixed",
                 }),
                 amount: convertExpenseAmount(e.amount, e.currency, billingCurrency, currentRate || 1050),
             }));

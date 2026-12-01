@@ -49,6 +49,8 @@ export interface ExpenseView {
     id: string;
     project_id: string;
     project_name: string;
+    /** "fixed" = abono de precio fijo: el cargo se factura como servicio, no como gasto. */
+    project_billing_type: string;
     client_id: string;
     client_name: string;
     description: string;
@@ -67,7 +69,7 @@ export interface ExpenseView {
 }
 
 const expenseInclude = {
-    projects: { select: { name: true, client_id: true, clients: { select: { name: true } } } },
+    projects: { select: { name: true, billing_type: true, client_id: true, clients: { select: { name: true } } } },
     invoices: { select: { invoice_number: true, status: true } },
     attachments: { orderBy: { created_at: "asc" as const } },
 };
@@ -102,6 +104,7 @@ async function toExpenseViews(rows: ExpenseRow[], withUrls: boolean): Promise<Ex
         id: r.id,
         project_id: r.project_id,
         project_name: r.projects.name,
+        project_billing_type: r.projects.billing_type,
         client_id: r.projects.client_id,
         client_name: r.projects.clients.name,
         description: r.description,
