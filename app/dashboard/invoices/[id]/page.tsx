@@ -310,6 +310,8 @@ export default function InvoiceDetailPage() {
             </CardContent>
           </Card>
 
+          {/* Los comprobantes internos (remito X) no se informan a ARCA: sin panel ni botón de CAE. */}
+          {invoice.billing_type === "LEGAL" && (
           <Card className="border-2 border-primary/20 bg-primary/5">
             <CardHeader className="pb-3">
               <CardTitle className="text-xs font-black uppercase tracking-[0.2em] flex items-center gap-2">
@@ -402,12 +404,13 @@ export default function InvoiceDetailPage() {
                     )}
                   </Button>
                   <p className="text-[10px] text-center text-muted-foreground uppercase tracking-widest leading-tight">
-                    ESTO GENERARÁ UN COMPROBANTE LEGAL ANTE AFIP EN MODO HOMOLOGACIÓN
+                    Emite un comprobante legal ante ARCA. No se puede deshacer (solo anular con nota de crédito).
                   </p>
                 </div>
               )}
             </CardContent>
           </Card>
+          )}
         </div>
       </div>
     </div>

@@ -97,6 +97,10 @@ export async function generateFiscalInvoice(invoiceId: string) {
 
         if (!invoice) throw new Error("Factura no encontrada");
         if (invoice.cae) throw new Error("La factura ya tiene un CAE asignado");
+        // Un comprobante interno (remito X) nunca se informa a ARCA.
+        if (invoice.billing_type !== "LEGAL") {
+            throw new Error("Es un comprobante interno: no se emite ante ARCA.");
+        }
         if (!invoice.clients.tax_id) throw new Error("El cliente no tiene CUIT configurado");
 
         const issuerSettings = await getUserFiscalSettings();
