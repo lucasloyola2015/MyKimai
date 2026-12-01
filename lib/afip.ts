@@ -1,44 +1,90 @@
-import Afip from '@afipsdk/afip.js';
 import fs from 'fs';
 import path from 'path';
+import { getAccessTicket, type ArcaCredentials } from '@/lib/arca/wsaa';
+import { getLastVoucher, requestCae, type VoucherRequest } from '@/lib/arca/wsfe';
 
 if (typeof window !== 'undefined') {
-    throw new Error('El SDK de AFIP no debe cargarse en el cliente.');
+    throw new Error('El cliente de ARCA no debe cargarse en el navegador.');
 }
 
-
 /**
- * Service to manage AFIP SDK initialization and authentication.
- * El SDK @afipsdk/afip.js maneja automáticamente la obtención del Token (WSAA)
- * usando el Certificado y la Clave Privada.
+ * Cliente de factura electrónica, conectado DIRECTO a ARCA (WSAA + WSFEv1).
+ * El certificado y la clave se usan solo en este servidor para firmar el
+ * ingreso: no pasan por ningún servicio de terceros.
+ *
+ * Mantiene la forma `afip.ElectronicBilling.getLastVoucher / createVoucher`
+ * que usaba el SDK anterior, para no tocar a quienes lo llaman.
  */
 export const getAfipClient = (cuitEmisor?: string | null) => {
     const cuitRaw = (cuitEmisor ?? process.env.AFIP_CUIT)?.replace(/\D/g, "") ?? "";
     const cuit = cuitRaw.length === 11 ? cuitRaw : process.env.AFIP_CUIT?.replace(/\D/g, "") ?? "";
-    const isProduction = process.env.AFIP_PRODUCTION === "true";
+    const production = process.env.AFIP_PRODUCTION === "true";
 
     if (!cuit || cuit.length !== 11) {
         throw new Error("CUIT del emisor inválido o faltante. Configurá el CUIT en Ajustes > Datos fiscales o en .env como AFIP_CUIT (11 dígitos).");
     }
 
-    // 1. Intentar cargar desde variables de entorno (Base64) - Ideal para Vercel
-    let certContent = process.env.AFIP_CERT_B64
+    const { certPem, keyPem } = loadCertificate();
+    const creds: ArcaCredentials = { cuit, certPem, keyPem, production };
+    console.log(`[ARCA] Modo: ${production ? "PRODUCCIÓN" : "HOMOLOGACIÓN"} | CUIT: ${cuit}`);
+
+    const auth = async () => ({ ticket: await getAccessTicket("wsfe", creds), cuit, production });
+
+    return {
+        production,
+        ElectronicBilling: {
+            async getLastVoucher(ptoVta: number, cbteTipo: number): Promise<number> {
+                return getLastVoucher(await auth(), ptoVta, cbteTipo);
+            },
+            /**
+             * Pide el CAE. Acepta `CbteAsoc` (nombre del SDK anterior) o
+             * `CbtesAsoc`; a los asociados les agrega el CUIT del emisor.
+             */
+            async createVoucher(data: Record<string, any>): Promise<{ CAE: string; CAE_FchVto: string; observaciones: string[] }> {
+                const asoc = (data.CbtesAsoc ?? data.CbteAsoc) as VoucherRequest["CbtesAsoc"] | undefined;
+                const voucher: VoucherRequest = {
+                    PtoVta: data.PtoVta,
+                    CbteTipo: data.CbteTipo,
+                    Concepto: data.Concepto,
+                    DocTipo: data.DocTipo,
+                    DocNro: data.DocNro,
+                    CbteDesde: data.CbteDesde,
+                    CbteHasta: data.CbteHasta,
+                    CbteFch: data.CbteFch,
+                    ImpTotal: data.ImpTotal,
+                    ImpTotConc: data.ImpTotConc ?? 0,
+                    ImpNeto: data.ImpNeto,
+                    ImpOpEx: data.ImpOpEx ?? 0,
+                    ImpTrib: data.ImpTrib ?? 0,
+                    ImpIVA: data.ImpIVA ?? 0,
+                    FchServDesde: data.FchServDesde,
+                    FchServHasta: data.FchServHasta,
+                    FchVtoPago: data.FchVtoPago,
+                    MonId: data.MonId ?? "PES",
+                    MonCotiz: data.MonCotiz ?? 1,
+                    CondicionIVAReceptorId: data.CondicionIVAReceptorId,
+                    CbtesAsoc: asoc?.map((c) => ({ ...c, Cuit: c.Cuit ?? cuit })),
+                };
+                return requestCae(await auth(), voucher);
+            },
+        },
+    };
+};
+
+/** Certificado y clave: variables de entorno en base64 (Vercel) o archivos en ./certs. */
+function loadCertificate(): { certPem: string; keyPem: string } {
+    let certPem = process.env.AFIP_CERT_B64
         ? Buffer.from(process.env.AFIP_CERT_B64, "base64").toString("utf-8")
         : null;
-    let keyContent = process.env.AFIP_KEY_B64
+    let keyPem = process.env.AFIP_KEY_B64
         ? Buffer.from(process.env.AFIP_KEY_B64, "base64").toString("utf-8")
         : null;
 
-    // 2. Si no hay variables de entorno, intentar cargar desde archivos locales
-    if (!certContent || !keyContent) {
+    if (!certPem || !keyPem) {
         try {
             const rootDir = process.cwd();
-            // Buscar archivos .crt y .key en la raíz o en ./certs
-            // Prioridad: ./certs/ luego ./
-
             const findFile = (ext: string): string | null => {
-                const searchDirs = [path.join(rootDir, 'certs'), rootDir];
-                for (const dir of searchDirs) {
+                for (const dir of [path.join(rootDir, 'certs'), rootDir]) {
                     if (fs.existsSync(dir)) {
                         const files = fs.readdirSync(dir).filter(f => f.endsWith(ext));
                         if (files.length > 0) return path.join(dir, files[0]);
@@ -46,35 +92,20 @@ export const getAfipClient = (cuitEmisor?: string | null) => {
                 }
                 return null;
             };
-
             const certPath = findFile('.crt');
             const keyPath = findFile('.key');
-
             if (certPath && keyPath) {
-                console.log(`[AFIP] Usando certificados locales: ${path.basename(certPath)} | ${path.basename(keyPath)}`);
-                certContent = fs.readFileSync(certPath, 'utf8');
-                keyContent = fs.readFileSync(keyPath, 'utf8');
+                console.log(`[ARCA] Usando certificados locales: ${path.basename(certPath)} | ${path.basename(keyPath)}`);
+                certPem = fs.readFileSync(certPath, 'utf8');
+                keyPem = fs.readFileSync(keyPath, 'utf8');
             }
         } catch (err) {
-            console.error("[AFIP] Error buscando certificados locales:", err);
+            console.error("[ARCA] Error buscando certificados locales:", err);
         }
     }
 
-    if (!certContent || !keyContent) {
-        throw new Error("Faltan certificados AFIP. Configurá AFIP_KEY_B64/AFIP_CERT_B64 en .env o colocá los archivos .crt y .key en la carpeta root o /certs.");
+    if (!certPem || !keyPem) {
+        throw new Error("Faltan certificados de ARCA. Configurá AFIP_KEY_B64/AFIP_CERT_B64 o colocá los archivos .crt y .key en /certs.");
     }
-
-    // Opcional: Access Token forzado (solo si se provee explícitamente, pero no es requerido)
-    const accessToken = process.env.AFIP_ACCESS_TOKEN?.trim();
-
-    const mode = isProduction ? "PRODUCCIÓN" : "HOMOLOGACIÓN";
-    console.log(`[AFIP] Modo: ${mode} | CUIT: ${cuit}`);
-
-    return new Afip({
-        CUIT: parseInt(cuit, 10),
-        production: isProduction,
-        cert: certContent,
-        key: keyContent,
-        access_token: accessToken || undefined, // Si es undefined, el SDK genera uno nuevo
-    });
-};
+    return { certPem, keyPem };
+}

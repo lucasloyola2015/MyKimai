@@ -217,22 +217,14 @@ export async function generateFiscalInvoice(invoiceId: string) {
         }
         return result;
     } catch (error: any) {
-        // El SDK @afipsdk/afip.js pone status/data en el error, no en error.response
-        const status = error.status ?? error.response?.status;
-        const responseData = error.data ?? error.response?.data;
+        // Conexión directa a ARCA: los errores traen el mensaje de WSAA/WSFE.
+        const status = error.status;
+        const responseData = error.errors ?? null;
 
         console.error("[AFIP] ERROR en solicitud CAE:", error.message);
-        console.error("[AFIP] Status:", status, "| statusText:", error.statusText ?? error.response?.statusText);
-        console.error("[AFIP] Response data:", JSON.stringify(responseData, null, 2));
+        console.error("[AFIP] Status:", status ?? "-", "| detalle:", JSON.stringify(responseData));
 
-        let errorMessage = error.message || "Error desconocido en el WS de AFIP";
-        if (status === 401) {
-            errorMessage =
-                "AFIP rechazó la autenticación (401). Revisá: 1) Certificado asociado al Web Service wsfe en AFIP. 2) CUIT coincidente con el certificado. 3) Certificado no vencido. 4) Ambiente correcto (producción vs homologación).";
-        }
-        if (responseData && typeof responseData === "object" && (responseData.Mensaje ?? responseData.message)) {
-            errorMessage += ` [AFIP: ${responseData.Mensaje ?? responseData.message}]`;
-        }
+        const errorMessage = error.message || "Error desconocido en el WS de ARCA";
 
         await prisma.invoices.update({
             where: { id: invoiceId },
