@@ -14,7 +14,7 @@ import { getUsdExchangeRate } from "./exchange";
 import { PUNTO_VENTA_DEFAULT } from "@/lib/fiscal-config";
 import { resolveRate } from "@/lib/utils/rates";
 import { buildDiscountDescription } from "@/lib/utils/discount";
-import { buildExpenseDescription, convertExpenseAmount } from "@/lib/utils/expenses";
+import { buildExpenseDescription, expenseLineQuantities } from "@/lib/utils/expenses";
 import {
     createInvoiceFromTimeEntriesSchema,
     updateInvoiceStatusSchema,
@@ -451,19 +451,22 @@ export async function createInvoiceFromTimeEntries(data: {
     if (expenses.some((e) => e.currency !== billingCurrency) && !currentExchangeRate) {
         currentExchangeRate = await getUsdExchangeRate();
     }
-    let expenseLines: { id: string; description: string; amount: number; isFixedFee: boolean }[];
+    let expenseLines: { id: string; description: string; quantity: number; rate: number; amount: number; isFixedFee: boolean }[];
     try {
-        expenseLines = expenses.map((e) => ({
-            id: e.id,
-            isFixedFee: e.projects.billing_type === "fixed",
-            description: buildExpenseDescription({
-                description: e.description,
-                expense_date: e.expense_date,
-                projectName: e.projects.name,
-                isFixedFee: e.projects.billing_type === "fixed",
-            }),
-            amount: convertExpenseAmount(Number(e.amount), e.currency, billingCurrency, currentExchangeRate),
-        }));
+        expenseLines = expenses.map((e) => {
+            const isFixedFee = e.projects.billing_type === "fixed";
+            return {
+                id: e.id,
+                isFixedFee,
+                description: buildExpenseDescription({
+                    description: e.description,
+                    expense_date: e.expense_date,
+                    projectName: e.projects.name,
+                    isFixedFee,
+                }),
+                ...expenseLineQuantities(Number(e.amount), e.currency, billingCurrency, currentExchangeRate, isFixedFee),
+            };
+        });
     } catch (error) {
         return {
             success: false,
@@ -631,8 +634,8 @@ export async function createInvoiceFromTimeEntries(data: {
                             invoice_id: invoice.id,
                             time_entry_id: null,
                             description: line.description,
-                            quantity: 1,
-                            rate: line.amount,
+                            quantity: line.quantity,
+                            rate: line.rate,
                             amount: line.amount,
                             // Abono de precio fijo: es servicio, no gasto refacturado.
                             type: line.isFixedFee ? "fixed" : "expense",

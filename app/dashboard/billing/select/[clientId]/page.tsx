@@ -15,7 +15,7 @@ import { getUserFiscalSettings } from "@/lib/actions/user-settings";
 import type { time_entries, clients } from "@prisma/client";
 import { resolveRate } from "@/lib/utils/rates";
 import { buildDiscountDescription } from "@/lib/utils/discount";
-import { buildExpenseDescription, convertExpenseAmount, formatExpenseDate } from "@/lib/utils/expenses";
+import { buildExpenseDescription, convertExpenseAmount, expenseLineQuantities, formatExpenseDate } from "@/lib/utils/expenses";
 import { getUnbilledExpenses, type ExpenseView } from "@/lib/actions/expenses";
 import { getUsdExchangeRateInfo, type UsdExchangeInfo } from "@/lib/actions/exchange";
 import { es } from "date-fns/locale";
@@ -146,7 +146,10 @@ export default function PartialBillingPage() {
                     projectName: e.project_name,
                     isFixedFee: e.project_billing_type === "fixed",
                 }),
-                amount: convertExpenseAmount(e.amount, e.currency, billingCurrency, currentRate || 1050),
+                ...expenseLineQuantities(
+                    e.amount, e.currency, billingCurrency, currentRate || 1050,
+                    e.project_billing_type === "fixed"
+                ),
             }));
     }, [expenses, selectedExpenseIds, billingCurrency, currentRate]);
 
@@ -431,8 +434,8 @@ export default function PartialBillingPage() {
         for (const line of expenseLines) {
             items.push({
                 description: line.description,
-                quantity: 1,
-                rate: line.amount,
+                quantity: line.quantity,
+                rate: line.rate,
                 amount: line.amount,
                 type: "expense" as any,
             });

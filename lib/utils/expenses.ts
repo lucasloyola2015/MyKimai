@@ -21,6 +21,29 @@ export function convertExpenseAmount(
 }
 
 /**
+ * Cantidad, precio unitario y subtotal de la línea de un gasto/cargo.
+ * Un abono de precio fijo en USD facturado en ARS va como
+ * "cantidad = USD, precio unitario = cotización" (p. ej. 800 × 1.630), que es
+ * como lo pide el cliente. El resto: 1 × monto convertido.
+ */
+export function expenseLineQuantities(
+    amount: number,
+    from: string,
+    to: string,
+    usdRate: number,
+    isFixedFee = false
+): { quantity: number; rate: number; amount: number } {
+    if (isFixedFee && from === "USD" && to === "ARS") {
+        if (!(usdRate > 0)) throw new Error("Falta el tipo de cambio para convertir el abono.");
+        const quantity = Number(amount.toFixed(2));
+        const rate = Number(usdRate.toFixed(2));
+        return { quantity, rate, amount: Number((quantity * rate).toFixed(2)) };
+    }
+    const converted = convertExpenseAmount(amount, from, to, usdRate);
+    return { quantity: 1, rate: converted, amount: converted };
+}
+
+/**
  * dd/MM/yyyy de una columna DATE. Prisma la trae como medianoche UTC: formatear
  * con la zona local la correría un día en Argentina (UTC-3).
  */

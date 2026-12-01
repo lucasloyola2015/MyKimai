@@ -3,10 +3,30 @@ import {
     buildExpenseDescription,
     convertExpenseAmount,
     expenseBillingStatus,
+    expenseLineQuantities,
     expenseStoragePath,
     formatExpenseDate,
     safeStorageFileName,
 } from "./expenses";
+
+describe("expenseLineQuantities", () => {
+    it("abono en USD facturado en ARS: cantidad = USD, precio = cotización", () => {
+        expect(expenseLineQuantities(800, "USD", "ARS", 1630, true))
+            .toEqual({ quantity: 800, rate: 1630, amount: 1304000 });
+    });
+
+    it("un gasto común va como 1 × monto convertido", () => {
+        expect(expenseLineQuantities(100, "USD", "ARS", 1630, false))
+            .toEqual({ quantity: 1, rate: 163000, amount: 163000 });
+        expect(expenseLineQuantities(139990, "ARS", "ARS", 1630, false))
+            .toEqual({ quantity: 1, rate: 139990, amount: 139990 });
+    });
+
+    it("abono en la misma moneda: 1 × monto", () => {
+        expect(expenseLineQuantities(800, "USD", "USD", 1630, true))
+            .toEqual({ quantity: 1, rate: 800, amount: 800 });
+    });
+});
 
 describe("convertExpenseAmount", () => {
     it("misma moneda: no convierte", () => {
